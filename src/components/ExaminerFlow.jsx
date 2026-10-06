@@ -617,90 +617,23 @@ const ExaminerFlow = () => {
       }
     }
 
-    // Fetch infractions for target candidates
-    const candidateIds = targetScripts.map(s => s.candidate_id);
-    const { data: infractions } = await supabase
-      .from('infraction_logs')
-      .select('*')
-      .eq('assessment_id', selectedAssessmentId)
-      .in('candidate_id', candidateIds)
-      .order('logged_at', { ascending: true });
-
-    const infractionMap = {};
-    if (infractions) {
-      infractions.forEach(inf => {
-        if (!infractionMap[inf.candidate_id]) infractionMap[inf.candidate_id] = [];
-        infractionMap[inf.candidate_id].push(inf);
-      });
-    }
-
-    // Build Printable HTML Document for PDF output
+    // Build Printable HTML Document for PDF output (clean student script printout)
     let pagesHtml = targetScripts.map((s) => {
-      const isForfeit = s.device_info?.includes('FORFEIT');
-      const statusClass = isForfeit ? 'badge-forfeited' : (s.is_graded ? 'badge-graded' : 'badge-pending');
-      const statusText = isForfeit ? 'FORFEITED' : (s.is_graded ? 'GRADED' : 'PENDING REVIEW');
-      const totalScore = (s.auto_mcq_score || 0) + (s.manual_theory_score || 0);
-      const totalPossible = qList ? qList.reduce((sum, q) => sum + (q.points || 0), 0) : 0;
-      const logs = infractionMap[s.candidate_id] || [];
-      const submittedAt = s.submitted_at ? new Date(s.submitted_at).toLocaleString() : 'N/A';
-
       let qaContent = '';
       if (qList && qList.length > 0) {
         qaContent = qList.map((q, qIdx) => {
           const answer = s.answers ? s.answers[q.id] : undefined;
-          const isAutoGraded = q.q_type === 'mcq' || q.q_type === 'true_false';
-          const isCorrect = isAutoGraded && String(answer || '').trim().toLowerCase() === String(q.correct_answer || '').trim().toLowerCase();
-          const qScore = s.question_scores?.[q.id];
-
-          let evalHtml = '';
-          if (answer !== undefined && answer !== '') {
-            if (isAutoGraded) {
-              evalHtml = isCorrect
-                ? `<div class="eval-tag eval-correct">✓ Correct (+${q.points} / ${q.points} pts)</div>`
-                : `<div class="eval-tag eval-incorrect">✗ Incorrect (0 / ${q.points} pts &bull; Correct Answer: ${q.correct_answer})</div>`;
-            } else {
-              evalHtml = `<div class="eval-tag eval-score">Score Awarded: ${qScore !== undefined ? qScore : 'Pending'} / ${q.points} pts</div>`;
-            }
-          } else {
-            evalHtml = `<div class="eval-tag eval-incorrect">No answer provided (0 pts)</div>`;
-          }
 
           return `
             <div class="qa-box">
               <div class="q-header">Q${qIdx + 1}. ${q.q_type.toUpperCase()} (${q.points} Pts)</div>
               <div class="q-text">${q.question_text}</div>
               <div class="a-box">${answer !== undefined && answer !== '' ? String(answer) : '<em style="color:#94a3b8">Unanswered</em>'}</div>
-              ${evalHtml}
             </div>
           `;
         }).join('');
       } else {
         qaContent = `<div class="qa-box"><em style="color:#64748b">Raw Answers: ${JSON.stringify(s.answers || {})}</em></div>`;
-      }
-
-      let infractionTableHtml = '';
-      if (logs.length > 0) {
-        infractionTableHtml = `
-          <div class="section-title" style="color:#dc2626">Proctoring &amp; Anti-Cheat Audit Log (${logs.length} Event${logs.length > 1 ? 's' : ''})</div>
-          <table class="table-proctor">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Infraction Type</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${logs.map(l => `
-                <tr>
-                  <td>${new Date(l.logged_at).toLocaleTimeString()}</td>
-                  <td><strong style="color:#dc2626">${l.infraction_type}</strong></td>
-                  <td>${l.details || 'N/A'}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        `;
       }
 
       return `
@@ -720,27 +653,11 @@ const ExaminerFlow = () => {
                 <strong>Matric Number</strong>
                 <span>${s.profiles?.matriculation_number || 'N/A'}</span>
               </div>
-              <div class="meta-item">
-                <strong>Status</strong>
-                <span><span class="badge ${statusClass}">${statusText}</span></span>
-              </div>
-              <div class="meta-item">
-                <strong>Final Score</strong>
-                <span>${totalScore} / ${totalPossible} Pts</span>
-              </div>
-            </div>
-            <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed #cbd5e1; font-size: 11px; color: #64748b;">
-              Submitted At: <strong>${submittedAt}</strong> &bull; 
-              IP Address: <strong>${s.ip_address || 'N/A'}</strong> &bull; 
-              Location: <strong>${s.location_lat ? `${s.location_lat.toFixed(4)}, ${s.location_lng.toFixed(4)}` : 'N/A'}</strong> &bull;
-              Infractions Recorded: <strong style="color:${logs.length > 0 ? '#dc2626' : '#16a34a'}">${logs.length}</strong>
             </div>
           </div>
 
           <div class="section-title">Questions &amp; Candidate Answers Breakdown</div>
           ${qaContent}
-
-          ${infractionTableHtml}
         </div>
       `;
     }).join('');
