@@ -196,6 +196,22 @@ const AuthFlow = () => {
         }
       }
 
+      // Automatically assign candidate to the latest active academic year cycle
+      let defaultCohortId = null;
+      try {
+        const { data: activeCohorts } = await supabase
+          .from('academic_years')
+          .select('id')
+          .eq('is_active', true)
+          .order('created_at', { ascending: false })
+          .limit(1);
+        if (activeCohorts && activeCohorts.length > 0) {
+          defaultCohortId = activeCohorts[0].id;
+        }
+      } catch (err) {
+        console.warn('Could not determine active cohort for new registrant:', err);
+      }
+
       // Insert profile
       const { error: profileError } = await supabase.from('profiles').insert({
         id: data.user.id,
@@ -204,6 +220,7 @@ const AuthFlow = () => {
         matriculation_number: regMatriculation,
         role: 'candidate',
         is_active: false,
+        cohort_id: defaultCohortId,
         program_type: (courseOfSelection.includes('PGD') || courseOfSelection.includes('Diploma') || courseOfSelection.includes('Certificate')) ? 'multi-semester' : 'stretch',
         programme_applied: programmeApplied,
         telephone: telephone,

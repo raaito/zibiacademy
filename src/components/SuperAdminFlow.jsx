@@ -100,15 +100,17 @@ const SuperAdminFlow = () => {
   const handleCreateCohort = async (e) => {
     e.preventDefault();
     if (!newCohortName.trim()) return;
+    const trimmedName = newCohortName.trim();
     const { data, error } = await supabase.from('academic_years').insert({
-      name: newCohortName,
+      name: trimmedName,
       is_active: true
     }).select().single();
 
     if (!error && data) {
+      // Keep previous cycles active so existing students can continue taking & rewriting papers!
       setCohorts([data, ...cohorts]);
       setNewCohortName('');
-      toast.success('Academic Cycle Created Successfully!');
+      toast.success(`Academic Cycle "${trimmedName}" created! All new registrants will automatically join this cycle. Previous cycles remain fully active for rewrites and ongoing exams.`);
     } else if (error) {
       toast.error('Error: ' + error.message);
     }
@@ -126,8 +128,10 @@ const SuperAdminFlow = () => {
   };
 
   const handleToggleCohortState = async (cohortId, currentState) => {
-    setCohorts(cohorts.map(c => c.id === cohortId ? { ...c, is_active: !currentState } : c));
-    await supabase.from('academic_years').update({ is_active: !currentState }).eq('id', cohortId);
+    const nextState = !currentState;
+    await supabase.from('academic_years').update({ is_active: nextState }).eq('id', cohortId);
+    setCohorts(cohorts.map(c => c.id === cohortId ? { ...c, is_active: nextState } : c));
+    toast.success(`Cycle ${nextState ? 'activated' : 'deactivated'} successfully.`);
   };
 
   const deleteUser = async (userId) => {
@@ -563,6 +567,19 @@ const SuperAdminFlow = () => {
 
             {activeTab === 'cohorts' && (
               <div>
+                <div style={{
+                  padding: '1rem',
+                  marginBottom: '1.5rem',
+                  background: 'rgba(212, 175, 55, 0.08)',
+                  border: '1px solid rgba(212, 175, 55, 0.3)',
+                  borderRadius: '6px',
+                  fontSize: '0.88rem',
+                  color: 'var(--text-ivory)',
+                  lineHeight: '1.6'
+                }}>
+                  <strong style={{ color: 'var(--accent-gold)' }}>⚡ Continuous Multi-Year Operation:</strong> You <strong>do not need to deactivate previous years</strong>. Previous cycles remain fully active so past candidates can rewrite papers, take carryover exams, and access their scripts. When you create a new academic cycle, the system automatically designates it as the intake cycle for all new applicants from that point forward.
+                </div>
+
                 <form onSubmit={handleCreateCohort} style={{ display: 'flex', gap: '1rem', marginBottom: '2rem' }}>
                   <input
                     type="text"
@@ -579,36 +596,51 @@ const SuperAdminFlow = () => {
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                         <th style={{ padding: '1rem', color: 'var(--accent-gold)' }}>Academic Cycle Name</th>
-                        <th style={{ padding: '1rem', color: 'var(--accent-gold)' }}>Status</th>
+                        <th style={{ padding: '1rem', color: 'var(--accent-gold)' }}>Operational Role</th>
                         <th style={{ padding: '1rem', color: 'var(--accent-gold)', textAlign: 'right' }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {cohorts.map(c => (
-                        <tr key={c.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                          <td style={{ padding: '1rem', color: 'var(--text-ivory)' }}>{c.name}</td>
-                          <td style={{ padding: '1rem' }}>
-                            <span style={{
-                              padding: '0.2rem 0.5rem',
-                              borderRadius: '12px',
-                              fontSize: '0.8rem',
-                              background: c.is_active ? 'rgba(0, 255, 136, 0.1)' : 'rgba(255, 77, 79, 0.1)',
-                              color: c.is_active ? '#00ff88' : '#ff4d4f'
-                            }}>
-                              {c.is_active ? 'Active' : 'Inactive'}
-                            </span>
-                          </td>
-                          <td style={{ padding: '1rem', textAlign: 'right' }}>
-                            <button
-                              onClick={() => handleToggleCohortState(c.id, c.is_active)}
-                              className="btn-premium"
-                              style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', opacity: 0.8 }}
-                            >
-                              {c.is_active ? 'Deactivate' : 'Activate'}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                      {cohorts.map(c => {
+                        const isLatestActiveIntake = cohorts.find(ch => ch.is_active)?.id === c.id;
+                        return (
+                          <tr key={c.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                            <td style={{ padding: '1rem', color: 'var(--text-ivory)', fontWeight: c.is_active ? 'bold' : 'normal' }}>
+                              {c.name}
+                              {isLatestActiveIntake && (
+                                <span style={{ marginLeft: '0.6rem', fontSize: '0.72rem', color: '#00ff88', background: 'rgba(0, 255, 136, 0.15)', border: '1px solid rgba(0, 255, 136, 0.3)', padding: '2px 8px', borderRadius: '4px', fontWeight: 'bold' }}>
+                                  ★ Current Intake (New Registrations)
+                                </span>
+                              )}
+                              {!isLatestActiveIntake && c.is_active && (
+                                <span style={{ marginLeft: '0.6rem', fontSize: '0.72rem', color: '#60a5fa', background: 'rgba(96, 165, 250, 0.15)', border: '1px solid rgba(96, 165, 250, 0.3)', padding: '2px 8px', borderRadius: '4px' }}>
+                                  Active (Rewrites &amp; Ongoing Exams)
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: '1rem' }}>
+                              <span style={{
+                                padding: '0.2rem 0.5rem',
+                                borderRadius: '12px',
+                                fontSize: '0.8rem',
+                                background: c.is_active ? 'rgba(0, 255, 136, 0.1)' : 'rgba(255, 77, 79, 0.1)',
+                                color: c.is_active ? '#00ff88' : '#ff4d4f'
+                              }}>
+                                {c.is_active ? 'Active' : 'Inactive'}
+                              </span>
+                            </td>
+                            <td style={{ padding: '1rem', textAlign: 'right' }}>
+                              <button
+                                onClick={() => handleToggleCohortState(c.id, c.is_active)}
+                                className="btn-premium"
+                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', opacity: 0.8 }}
+                              >
+                                {c.is_active ? 'Deactivate' : 'Activate'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                       {cohorts.length === 0 && (
                         <tr><td colSpan="3" style={{ textAlign: 'center', padding: '1rem' }}>No academic cycles found.</td></tr>
                       )}
