@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Routes, Route, Link, useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import { toast } from 'react-hot-toast';
+import { deleteUserCompletely } from '../utils/studentActions';
 
 const StudentDirectory = () => {
   const [cohorts, setCohorts] = useState([]);
@@ -19,12 +20,14 @@ const StudentDirectory = () => {
 
   const fetchData = async () => {
     setLoading(true);
-    const [{ count: total }, { data: cohortsData }, { count: unassigned }] = await Promise.all([
+    const [{ count: total }, { data: cohortsData }, { count: unassigned }, { error: enrollProbeError }] = await Promise.all([
       supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'candidate'),
       supabase.from('academic_years').select('*').order('created_at', { ascending: false }),
-      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'candidate').is('cohort_id', null)
+      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'candidate').is('cohort_id', null),
+      supabase.from('student_enrollments').select('id', { count: 'exact', head: true }).limit(1)
     ]);
 
+    const hasEnrollmentsTable = !enrollProbeError;
     if (total !== null) setTotalCount(total);
     if (unassigned !== null) setUnassignedCount(unassigned);
 
@@ -32,6 +35,13 @@ const StudentDirectory = () => {
       setCohorts(cohortsData);
       const countsEntries = await Promise.all(
         cohortsData.map(async (c) => {
+          if (hasEnrollmentsTable) {
+            const { count } = await supabase
+              .from('student_enrollments')
+              .select('id', { count: 'exact', head: true })
+              .eq('cohort_id', c.id);
+            return [c.id, count ?? 0];
+          }
           const { count } = await supabase
             .from('profiles')
             .select('id', { count: 'exact', head: true })
@@ -346,6 +356,45 @@ const CohortStudentsList = () => {
     const to = from + PAGE_SIZE - 1;
     const trimmed = search.trim();
 
+    if (!isUnassigned) {
+      const { data: enrollRows, error: enrollErr } = await supabase
+        .from('student_enrollments')
+        .select('*, profiles!inner(*)')
+        .eq('cohort_id', cohortId)
+        .range(0, 999);
+
+      if (!enrollErr && enrollRows) {
+        const merged = enrollRows
+          .filter(e => e.profiles && e.profiles.role === 'candidate')
+          .map(e => ({
+            ...e.profiles,
+            matriculation_number: e.matriculation_number || e.profiles.matriculation_number,
+            course_of_selection: e.course_of_selection || e.profiles.course_of_selection,
+            programme_applied: e.programme_applied || e.profiles.programme_applied,
+            registration_type: e.registration_type || e.profiles.registration_type,
+            program_type: e.program_type || e.profiles.program_type,
+            semester: e.semester || e.profiles.semester,
+            is_active: e.profiles.cohort_id === cohortId ? e.profiles.is_active : e.is_active,
+            enrollment_id: e.id
+          }))
+          .filter(s => {
+            if (!trimmed) return true;
+            const q = trimmed.toLowerCase();
+            return (
+              (s.full_name || '').toLowerCase().includes(q) ||
+              (s.email || '').toLowerCase().includes(q) ||
+              (s.matriculation_number || '').toLowerCase().includes(q)
+            );
+          })
+          .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
+
+        setStudentCount(merged.length);
+        setStudents(merged.slice(from, to + 1));
+        setLoading(false);
+        return;
+      }
+    }
+
     let countQuery = supabase
       .from('profiles')
       .select('id', { count: 'exact', head: true })
@@ -475,7 +524,7 @@ const CohortStudentsList = () => {
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
               {students.map(s => (
-                <Link to={`/students/${s.id}`} key={s.id} style={{ textDecoration: 'none' }}>
+                <Link to={`/students/${s.id}`} key={s.enrollment_id || s.id} style={{ textDecoration: 'none' }}>
                   <div className="glass-panel" style={{ padding: '1.5rem', cursor: 'pointer', transition: 'transform 0.2s, border-color 0.2s', border: '1px solid var(--border-subtle)' }}
                        onMouseOver={(e) => e.currentTarget.style.borderColor = 'var(--accent-gold)'}
                        onMouseOut={(e) => e.currentTarget.style.borderColor = 'var(--border-subtle)'}>
@@ -533,6 +582,8 @@ const StudentDetail = () => {
   const [loading, setLoading] = useState(true);
   const [cohortName, setCohortName] = useState('');
   const [assessmentTotals, setAssessmentTotals] = useState({});
+  const [enrollments, setEnrollments] = useState([]);
+  const [cohortNameMap, setCohortNameMap] = useState({});
 
   useEffect(() => {
     fetchStudentData();
@@ -540,7 +591,7 @@ const StudentDetail = () => {
 
   const fetchStudentData = async () => {
     setLoading(true);
-    
+
     const { data: profileData } = await supabase.from('profiles').select('*, academic_years(name)').eq('id', id).single();
     if (!profileData) {
       setLoading(false);
@@ -549,34 +600,65 @@ const StudentDetail = () => {
     setStudent(profileData);
     setCohortName(profileData.academic_years?.name || 'Unassigned');
 
-    if (profileData.cohort_id) {
+    let enrollmentHistory = [];
+    const { data: enrollData, error: enrollErr } = await supabase
+      .from('student_enrollments')
+      .select('*, academic_years(name)')
+      .eq('student_id', id)
+      .order('created_at', { ascending: false });
+    if (!enrollErr && enrollData) {
+      enrollmentHistory = enrollData;
+      setEnrollments(enrollData);
+    } else {
+      setEnrollments([]);
+    }
+
+    const namesMap = {};
+    if (profileData.cohort_id && profileData.academic_years?.name) {
+      namesMap[profileData.cohort_id] = profileData.academic_years.name;
+    }
+    enrollmentHistory.forEach(e => {
+      if (e.cohort_id && e.academic_years?.name) {
+        namesMap[e.cohort_id] = e.academic_years.name;
+      }
+    });
+    setCohortNameMap(namesMap);
+
+    const cohortIds = [...new Set([
+      profileData.cohort_id,
+      ...enrollmentHistory.map(e => e.cohort_id)
+    ].filter(Boolean))];
+
+    if (cohortIds.length > 0) {
       const { data: assessmentsData } = await supabase.from('assessments')
         .select('*')
-        .eq('cohort_id', profileData.cohort_id)
+        .in('cohort_id', cohortIds)
         .order('semester', { ascending: true })
         .order('created_at', { ascending: false });
-        
+
       if (assessmentsData) {
         setAssessments(assessmentsData);
         const ids = assessmentsData.map(a => a.id);
-        const { data: totals } = await supabase
-          .from('questions')
-          .select('assessment_id, points')
-          .in('assessment_id', ids);
-        if (totals) {
-          const map = {};
-          totals.forEach(q => { map[q.assessment_id] = (map[q.assessment_id] || 0) + q.points; });
-          setAssessmentTotals(map);
+        if (ids.length > 0) {
+          const { data: totals } = await supabase
+            .from('questions')
+            .select('assessment_id, points')
+            .in('assessment_id', ids);
+          if (totals) {
+            const map = {};
+            totals.forEach(q => { map[q.assessment_id] = (map[q.assessment_id] || 0) + q.points; });
+            setAssessmentTotals(map);
+          }
         }
       }
 
       const { data: scriptsData } = await supabase.from('candidate_scripts')
         .select('*')
         .eq('candidate_id', id);
-        
+
       if (scriptsData) setScripts(scriptsData);
     }
-    
+
     setLoading(false);
   };
 
@@ -586,19 +668,32 @@ const StudentDetail = () => {
     if (error) {
       toast.error(error.message);
     } else {
+      if (student.cohort_id) {
+        await supabase
+          .from('student_enrollments')
+          .update({ is_active: newStatus })
+          .eq('student_id', id)
+          .eq('cohort_id', student.cohort_id)
+          .then(() => {});
+      }
       setStudent({ ...student, is_active: newStatus });
+      setEnrollments(prev => prev.map(e => e.cohort_id === student.cohort_id ? { ...e, is_active: newStatus } : e));
       toast.success(`Account ${newStatus ? 'activated' : 'deactivated'} successfully.`);
     }
   };
 
   const deleteAccount = async () => {
-    if (!window.confirm("Are you sure you want to delete this student's account? This will remove their profile and all related data. This action cannot be undone.")) return;
-    
-    const { error } = await supabase.from('profiles').delete().eq('id', id);
+    if (!window.confirm("Are you sure you want to completely delete this student's account? This will permanently wipe their login credentials, profile, exam scripts, proctoring records, and uploaded files. This action cannot be undone.")) return;
+
+    const { error, wipedAuth } = await deleteUserCompletely(id, student?.avatar_url);
     if (error) {
       toast.error(error.message);
     } else {
-      toast.success("Account deleted successfully.");
+      if (wipedAuth) {
+        toast.success("Student record completely deleted from database.");
+      } else {
+        toast("Profile removed, but auth login cleanup requires the delete SQL function in Supabase.", { icon: '⚠️' });
+      }
       navigate(`/students/year/${student.cohort_id || 'unassigned'}`);
     }
   };
@@ -719,9 +814,45 @@ const StudentDetail = () => {
         <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-muted)' }}>Research Interest:</strong><br/>{student.research_interest || 'N/A'}</div>
       </div>
 
+      {enrollments.length > 0 && (
+        <div style={{ marginBottom: '3rem' }}>
+          <h3 style={{ color: 'var(--accent-gold)', marginBottom: '1rem' }}>Program & Cycle History</h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
+            {enrollments.map(enr => (
+              <div
+                key={enr.id}
+                style={{
+                  background: 'var(--bg-surface-solid)',
+                  border: enr.cohort_id === student.cohort_id ? '1px solid var(--accent-gold)' : '1px solid var(--border-subtle)',
+                  borderRadius: '6px',
+                  padding: '1rem 1.25rem'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <strong style={{ color: 'var(--accent-gold)' }}>{enr.academic_years?.name || 'Academic Cycle'}</strong>
+                  {enr.cohort_id === student.cohort_id && (
+                    <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(197, 160, 89, 0.15)', color: 'var(--accent-gold)', fontWeight: 600 }}>
+                      Current
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                  <span>Matriculation: <strong style={{ color: 'var(--text-ivory)' }}>{enr.matriculation_number || 'N/A'}</strong></span>
+                  <span>Course: <strong style={{ color: 'var(--text-ivory)' }}>{enr.course_of_selection || 'N/A'}</strong></span>
+                  {enr.programme_applied && (
+                    <span>Programme / Mode: <strong style={{ color: 'var(--text-ivory)' }}>{enr.programme_applied}</strong></span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <h3 style={{ color: 'var(--accent-gold)', marginBottom: '1rem' }}>Academic Record</h3>
       
       {(() => {
+        const multipleCohorts = Object.keys(cohortNameMap).length > 1;
         const renderTable = (list, title) => (
           <div style={{ marginBottom: '2rem' }}>
             {title && <h4 style={{ color: 'var(--text-ivory)', marginBottom: '1rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>{title}</h4>}
@@ -741,7 +872,14 @@ const StudentDetail = () => {
                     const script = scripts.find(s => s.assessment_id === assessment.id);
                     return (
                       <tr key={assessment.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                        <td style={{ padding: '1rem', color: 'var(--text-ivory)' }}>{assessment.course_code} - {assessment.course_name}</td>
+                        <td style={{ padding: '1rem', color: 'var(--text-ivory)' }}>
+                          {assessment.course_code} - {assessment.course_name}
+                          {multipleCohorts && cohortNameMap[assessment.cohort_id] && (
+                            <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                              {cohortNameMap[assessment.cohort_id]}
+                            </span>
+                          )}
+                        </td>
                         <td style={{ padding: '1rem' }}>{assessment.semester}</td>
                         <td style={{ padding: '1rem', textAlign: 'center' }}>{script ? script.auto_mcq_score : <span style={{ color: 'var(--border-focus)' }}>N/A</span>}</td>
                         <td style={{ padding: '1rem', textAlign: 'center' }}>{script ? (script.is_graded ? script.manual_theory_score : 'Pending') : <span style={{ color: 'var(--border-focus)' }}>N/A</span>}</td>

@@ -41,6 +41,7 @@ const RegisterFlow = () => {
 
   const [matricLoading, setMatricLoading] = useState(false);
   const [matricHint, setMatricHint] = useState('');
+  const [existingAccountDetected, setExistingAccountDetected] = useState(false);
 
   const { user, profile } = useAuth();
   const navigate = useNavigate();
@@ -118,33 +119,19 @@ const RegisterFlow = () => {
 
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
-    if (regPassword !== regConfirmPassword) {
+    if (!existingAccountDetected && regPassword !== regConfirmPassword) {
       return toast.error("Passwords do not match");
     }
     setIsLoggingIn(true);
 
-    const { data, error } = await supabase.auth.signUp({
-      email: regEmail,
-      password: regPassword,
-    });
+    const resolvedProgrammeApplied = registrationType === 'supernatural'
+      ? [ssnEdition, ssnProgramDetail].filter(Boolean).join(' — ')
+      : programmeApplied;
+    const resolvedProgramType = (courseOfSelection.includes('PGD') || courseOfSelection.includes('Diploma') || courseOfSelection.includes('Certificate'))
+      ? 'multi-semester'
+      : 'stretch';
 
-    if (error) {
-      toast.error(error.message);
-      setIsLoggingIn(false);
-    } else if (data?.user) {
-      let uploadedAvatarUrl = null;
-      if (avatarFile) {
-        const fileExt = avatarFile.name.split('.').pop();
-        const fileName = `${data.user.id}-${Math.random()}.${fileExt}`;
-        const { error: uploadError } = await supabase.storage.from('avatars').upload(fileName, avatarFile);
-        if (!uploadError) {
-          const { data: publicUrlData } = supabase.storage.from('avatars').getPublicUrl(fileName);
-          uploadedAvatarUrl = publicUrlData.publicUrl;
-        }
-      }
-
-      // Automatically assign candidate to the latest active academic year cycle
-      let defaultCohortId = null;
+    const getDefaultCohortId = async () => {
       try {
         const { data: activeCohorts } = await supabase
           .from('academic_years')
@@ -153,15 +140,120 @@ const RegisterFlow = () => {
           .order('created_at', { ascending: false })
           .limit(1);
         if (activeCohorts && activeCohorts.length > 0) {
-          defaultCohortId = activeCohorts[0].id;
+          return activeCohorts[0].id;
         }
       } catch (err) {
-        console.warn('Could not determine active cohort for new registrant:', err);
+        console.warn('Could not determine active cohort for registrant:', err);
+      }
+      return null;
+    };
+
+    const uploadAvatarForUser = async (uid) => {
+      if (!avatarFile) return null;
+      const fileExt = avatarFile.name.split('.').pop();
+      const fileName = `${uid}-${Math.random()}.${fileExt}`;
+      const { error: uploadError } = await supabase.storage.from('avatars').upload(fileName, avatarFile);
+      if (!uploadError) {
+        const { data: publicUrlData } = supabase.storage.from('avatars').getPublicUrl(fileName);
+        return publicUrlData.publicUrl;
+      }
+      return null;
+    };
+
+    const handleReturningEnrollment = async () => {
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+        email: regEmail,
+        password: regPassword,
+      });
+
+      if (signInError || !signInData?.user) {
+        setExistingAccountDetected(true);
+        if (signInError && /invalid login credentials/i.test(signInError.message)) {
+          toast.error('This email is already registered. Please enter your existing account passphrase to enroll in this new program.');
+        } else {
+          toast.error(signInError?.message || 'Unable to verify existing account.');
+        }
+        setIsLoggingIn(false);
+        return;
       }
 
-      const resolvedProgrammeApplied = registrationType === 'supernatural'
-        ? [ssnEdition, ssnProgramDetail].filter(Boolean).join(' — ')
-        : programmeApplied;
+      const [uploadedAvatarUrl, defaultCohortId] = await Promise.all([
+        uploadAvatarForUser(signInData.user.id),
+        getDefaultCohortId()
+      ]);
+
+      const { error: enrollError } = await supabase.rpc('enroll_returning_student', {
+        p_full_name: regFullName,
+        p_matriculation_number: regMatriculation,
+        p_cohort_id: defaultCohortId,
+        p_program_type: resolvedProgramType,
+        p_programme_applied: resolvedProgrammeApplied,
+        p_course_of_selection: courseOfSelection,
+        p_registration_type: registrationType,
+        p_telephone: telephone,
+        p_address: address,
+        p_date_of_birth: dateOfBirth,
+        p_occupation: occupation,
+        p_highest_qualification: highestQualification,
+        p_church_attended: churchAttended,
+        p_reason_for_application: reasonForApplication,
+        p_two_referees: twoReferees,
+        p_water_baptism_desc: waterBaptismDesc,
+        p_holy_ghost_baptism: holyGhostBaptism,
+        p_research_interest: researchInterest,
+        p_sponsorship_details: sponsorshipDetails,
+        p_avatar_url: uploadedAvatarUrl
+      });
+
+      await supabase.auth.signOut();
+
+      if (enrollError) {
+        const isMissingRpc =
+          enrollError.code === 'PGRST202' ||
+          enrollError.code === '42883' ||
+          /could not find the function/i.test(enrollError.message || '');
+        if (isMissingRpc) {
+          toast.error('Returning-student enrollment requires the database update SQL to be run by the administrator.');
+        } else {
+          toast.error(enrollError.message);
+        }
+        setIsLoggingIn(false);
+        return;
+      }
+
+      toast.success('New program enrollment submitted! Your previous records remain preserved.');
+      setExistingAccountDetected(false);
+      setStep('password_finish');
+      setIsLoggingIn(false);
+    };
+
+    if (existingAccountDetected) {
+      await handleReturningEnrollment();
+      return;
+    }
+
+    const { data, error } = await supabase.auth.signUp({
+      email: regEmail,
+      password: regPassword,
+    });
+
+    const isExistingUser =
+      (error && /already registered|already exists|user_already_exists/i.test(error.message || '')) ||
+      (!error && data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0);
+
+    if (isExistingUser) {
+      await handleReturningEnrollment();
+      return;
+    }
+
+    if (error) {
+      toast.error(error.message);
+      setIsLoggingIn(false);
+    } else if (data?.user) {
+      const [uploadedAvatarUrl, defaultCohortId] = await Promise.all([
+        uploadAvatarForUser(data.user.id),
+        getDefaultCohortId()
+      ]);
 
       const { error: profileError } = await supabase.from('profiles').insert({
         id: data.user.id,
@@ -171,7 +263,7 @@ const RegisterFlow = () => {
         role: 'candidate',
         is_active: false,
         cohort_id: defaultCohortId,
-        program_type: (courseOfSelection.includes('PGD') || courseOfSelection.includes('Diploma') || courseOfSelection.includes('Certificate')) ? 'multi-semester' : 'stretch',
+        program_type: resolvedProgramType,
         programme_applied: resolvedProgrammeApplied,
         telephone: telephone,
         address: address,
@@ -194,9 +286,22 @@ const RegisterFlow = () => {
         toast.error(profileError.message);
         setIsLoggingIn(false);
       } else {
+        // Best-effort insert into student_enrollments history table if installed
+        await supabase.from('student_enrollments').insert({
+          student_id: data.user.id,
+          cohort_id: defaultCohortId,
+          matriculation_number: regMatriculation,
+          program_type: resolvedProgramType,
+          programme_applied: resolvedProgrammeApplied,
+          course_of_selection: courseOfSelection,
+          registration_type: registrationType,
+          semester: 'First',
+          is_active: false
+        }).then(() => {});
+
         await supabase.auth.signOut(); // Ensure they are not auto-logged in
         toast.success("Application submitted successfully!");
-        setStep('password_finish'); 
+        setStep('password_finish');
         setIsLoggingIn(false);
       }
     }
@@ -242,6 +347,9 @@ const RegisterFlow = () => {
               >
                 ZIBI - Theology Course - 2027
               </button> */}
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', textAlign: 'center', marginTop: '0.5rem', lineHeight: 1.5 }}>
+                Returning student? You can apply for a new program using your existing email and account passphrase.
+              </p>
             </div>
             <footer className="login-footer">
               <button onClick={() => navigate('/')} className="btn-premium secondary" style={{ width: '100%' }}>Return to Login</button>
@@ -269,7 +377,7 @@ const RegisterFlow = () => {
                 </div>
                 <div className="input-group" style={{ marginBottom: 0 }}>
                   <label>Email *</label>
-                  <input type="email" placeholder="j.doe@example.com" required value={regEmail} onChange={e => setRegEmail(e.target.value)} />
+                  <input type="email" placeholder="j.doe@example.com" required value={regEmail} onChange={e => { setRegEmail(e.target.value); setExistingAccountDetected(false); }} />
                 </div>
                 <div className="input-group" style={{ marginBottom: 0 }}>
                   <label>Telephone *</label>
@@ -547,21 +655,41 @@ const RegisterFlow = () => {
         {step === 'password' && (
           <>
             <header className="login-header">
-              <h2>Establish Passphrase</h2>
-              <p>Create a secure passphrase to pair with your matriculation.</p>
+              <h2>{existingAccountDetected ? 'Verify Existing Account' : 'Establish Passphrase'}</h2>
+              <p>
+                {existingAccountDetected
+                  ? 'An account already exists for this email. Enter your existing passphrase to enroll in this new program.'
+                  : 'Create a secure passphrase to pair with your matriculation.'}
+              </p>
             </header>
+            {existingAccountDetected && (
+              <div style={{
+                padding: '0.9rem 1rem',
+                marginBottom: '1.25rem',
+                background: 'rgba(197, 160, 89, 0.1)',
+                border: '1px solid var(--accent-gold)',
+                borderRadius: '6px',
+                color: 'var(--text-ivory)',
+                fontSize: '0.85rem',
+                lineHeight: 1.5
+              }}>
+                Returning student detected for <strong>{regEmail}</strong>. Your previous academic history and exam scripts will remain intact.
+              </div>
+            )}
             <form className="login-form" onSubmit={handleRegisterSubmit}>
               <div className="input-group">
-                <label>New Passphrase</label>
+                <label>{existingAccountDetected ? 'Existing Account Passphrase' : 'New Passphrase'}</label>
                 <input type="password" placeholder="••••••••••••" required value={regPassword} onChange={e => setRegPassword(e.target.value)} disabled={isLoggingIn} />
               </div>
-              <div className="input-group">
-                <label>Confirm Passphrase</label>
-                <input type="password" placeholder="••••••••••••" required value={regConfirmPassword} onChange={e => setRegConfirmPassword(e.target.value)} disabled={isLoggingIn} />
-              </div>
+              {!existingAccountDetected && (
+                <div className="input-group">
+                  <label>Confirm Passphrase</label>
+                  <input type="password" placeholder="••••••••••••" required value={regConfirmPassword} onChange={e => setRegConfirmPassword(e.target.value)} disabled={isLoggingIn} />
+                </div>
+              )}
               <br />
               <button type="submit" className="btn-premium primary login-btn" disabled={isLoggingIn} style={{ opacity: isLoggingIn ? 0.7 : 1, cursor: isLoggingIn ? 'wait' : 'pointer' }}>
-                {isLoggingIn ? "Finalizing..." : "Finalize Registration"}
+                {isLoggingIn ? "Finalizing..." : (existingAccountDetected ? "Enroll in New Program" : "Finalize Registration")}
               </button>
             </form>
             <footer className="login-footer">

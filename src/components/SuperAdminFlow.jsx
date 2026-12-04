@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'react-hot-toast';
+import { deleteUserCompletely } from '../utils/studentActions';
 
 const PAGE_SIZE = 10;
 
@@ -117,9 +118,18 @@ const SuperAdminFlow = () => {
   };
 
   const updateUser = async (userId, updates) => {
+    const existing = candidates.find(u => u.id === userId) || staff.find(u => u.id === userId);
     setCandidates(prev => prev.map(u => u.id === userId ? { ...u, ...updates } : u));
     setStaff(prev => prev.map(u => u.id === userId ? { ...u, ...updates } : u));
     await supabase.from('profiles').update(updates).eq('id', userId);
+    if (updates.is_active !== undefined && existing?.cohort_id) {
+      await supabase
+        .from('student_enrollments')
+        .update({ is_active: updates.is_active })
+        .eq('student_id', userId)
+        .eq('cohort_id', existing.cohort_id)
+        .then(() => {});
+    }
   };
 
   const toggleUserStatus = async (userId, currentStatus) => {
@@ -139,16 +149,20 @@ const SuperAdminFlow = () => {
       toast.error('You cannot delete your own account.');
       return;
     }
-    if (!window.confirm('Are you sure you want to delete this user? This action cannot be undone.')) return;
+    if (!window.confirm('Are you sure you want to completely delete this user? This will permanently wipe their login account, profile, scripts, proctoring records, and uploaded files. This action cannot be undone.')) return;
 
+    const targetUser = candidates.find(u => u.id === userId) || staff.find(u => u.id === userId);
     setCandidates(prev => prev.filter(u => u.id !== userId));
     setStaff(prev => prev.filter(u => u.id !== userId));
-    const { error } = await supabase.from('profiles').delete().eq('id', userId);
+
+    const { error, wipedAuth } = await deleteUserCompletely(userId, targetUser?.avatar_url);
     if (error) {
       toast.error(error.message);
       fetchData();
+    } else if (!wipedAuth) {
+      toast('Profile removed, but auth login cleanup requires the delete SQL function in Supabase.', { icon: '⚠️' });
     } else {
-      toast.success('User deleted successfully.');
+      toast.success('User record completely deleted from database.');
     }
   };
 
