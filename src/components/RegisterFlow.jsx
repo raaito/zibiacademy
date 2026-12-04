@@ -43,10 +43,36 @@ const RegisterFlow = () => {
   const { user, profile } = useAuth();
   const navigate = useNavigate();
 
+  const extractCycleYear = (cycleName) => {
+    if (!cycleName) return String(new Date().getFullYear());
+    const str = String(cycleName).trim();
+    const fourDigitMatch = str.match(/\b(\d{4})\b/);
+    if (fourDigitMatch) return fourDigitMatch[1];
+    const twoDigitPairMatch = str.match(/\b(\d{2})\s*[/-]\s*(\d{2})\b/);
+    if (twoDigitPairMatch) return `20${twoDigitPairMatch[1]}`;
+    const twoDigitMatch = str.match(/\b(\d{2})\b/);
+    if (twoDigitMatch) return `20${twoDigitMatch[1]}`;
+    return String(new Date().getFullYear());
+  };
+
   const generateMatric = async () => {
     setMatricLoading(true);
     setMatricHint('');
-    const year = new Date().getFullYear();
+    let year = String(new Date().getFullYear());
+    try {
+      const { data: activeCohorts } = await supabase
+        .from('academic_years')
+        .select('name')
+        .eq('is_active', true)
+        .order('created_at', { ascending: false })
+        .limit(1);
+      if (activeCohorts && activeCohorts.length > 0 && activeCohorts[0].name) {
+        year = extractCycleYear(activeCohorts[0].name);
+      }
+    } catch (err) {
+      console.warn('Could not read active cycle year for matriculation:', err);
+    }
+
     const prefixMap = { 
       'ZIBI STEP': 'ZS', 
       'ZIBI REGULAR': 'ZR', 
