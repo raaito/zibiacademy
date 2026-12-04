@@ -4,13 +4,12 @@ import { supabase } from '../supabaseClient';
 import { toast } from 'react-hot-toast';
 
 const StudentDirectory = () => {
-  const [students, setStudents] = useState([]);
   const [cohorts, setCohorts] = useState([]);
+  const [cohortCounts, setCohortCounts] = useState({});
+  const [unassignedCount, setUnassignedCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [showExportModal, setShowExportModal] = useState(false);
-  const [studentPage, setStudentPage] = useState(0);
-  const [studentCount, setStudentCount] = useState(0);
-  const PAGE_SIZE = 100;
   const [exportConfig, setExportConfig] = useState({
     personal: true,
     academic: true,
@@ -18,52 +17,43 @@ const StudentDirectory = () => {
     scores: false
   });
 
+  const fetchData = async () => {
+    setLoading(true);
+    const [{ count: total }, { data: cohortsData }, { count: unassigned }] = await Promise.all([
+      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'candidate'),
+      supabase.from('academic_years').select('*').order('created_at', { ascending: false }),
+      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'candidate').is('cohort_id', null)
+    ]);
+
+    if (total !== null) setTotalCount(total);
+    if (unassigned !== null) setUnassignedCount(unassigned);
+
+    if (cohortsData) {
+      setCohorts(cohortsData);
+      const countsEntries = await Promise.all(
+        cohortsData.map(async (c) => {
+          const { count } = await supabase
+            .from('profiles')
+            .select('id', { count: 'exact', head: true })
+            .eq('role', 'candidate')
+            .eq('cohort_id', c.id);
+          return [c.id, count ?? 0];
+        })
+      );
+      setCohortCounts(Object.fromEntries(countsEntries));
+    }
+
+    setLoading(false);
+  };
+
   useEffect(() => {
     fetchData();
   }, []);
-
-  useEffect(() => {
-    if (!loading) fetchStudentsPage(studentPage);
-  }, [studentPage]);
-
-  const fetchStudentsPage = async (page) => {
-    const from = page * PAGE_SIZE;
-    const to = from + PAGE_SIZE - 1;
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('role', 'candidate')
-      .order('full_name', { ascending: true })
-      .range(from, to);
-    if (data) setStudents(data);
-  };
-
-  const fetchData = async () => {
-    setLoading(true);
-    const { count } = await supabase
-      .from('profiles')
-      .select('id', { count: 'exact', head: true })
-      .eq('role', 'candidate');
-    if (count !== null) setStudentCount(count);
-
-    const { data: cohortsData } = await supabase.from('academic_years').select('*');
-    if (cohortsData) setCohorts(cohortsData);
-
-    await fetchStudentsPage(0);
-    setLoading(false);
-  };
 
   const getCohortName = (cohortId) => {
     const c = cohorts.find(x => x.id === cohortId);
     return c ? c.name : 'Unassigned';
   };
-
-  const groupedStudents = students.reduce((acc, s) => {
-    const cName = getCohortName(s.cohort_id);
-    if (!acc[cName]) acc[cName] = [];
-    acc[cName].push(s);
-    return acc;
-  }, {});
 
   const executeExportCSV = async () => {
     const toastId = toast.loading("Loading all student data for export...");
@@ -196,10 +186,268 @@ const StudentDirectory = () => {
       )}
 
       {loading ? (
-        <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '2rem' }}>Loading directory...</div>
+        <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '2rem' }}>Loading academic years...</div>
       ) : (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+              Select an academic year below to view its registered students ({totalCount} total {totalCount === 1 ? 'student' : 'students'}).
+            </span>
+          </div>
+
+          {cohorts.length === 0 && unassignedCount === 0 ? (
+            <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '2rem', background: 'var(--bg-surface-solid)', borderRadius: '6px' }}>
+              No academic years or students found.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.25rem' }}>
+              {cohorts.map((cohort) => {
+                const count = cohortCounts[cohort.id] ?? 0;
+                const isLatestActive = cohorts.find(ch => ch.is_active)?.id === cohort.id;
+                return (
+                  <Link to={`/students/year/${cohort.id}`} key={cohort.id} style={{ textDecoration: 'none' }}>
+                    <div
+                      className="glass-panel"
+                      style={{
+                        padding: '1.75rem',
+                        cursor: 'pointer',
+                        transition: 'transform 0.2s, border-color 0.2s',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        minHeight: '155px'
+                      }}
+                      onMouseOver={(e) => {
+                        e.currentTarget.style.borderColor = 'var(--accent-gold)';
+                        e.currentTarget.style.transform = 'translateY(-2px)';
+                      }}
+                      onMouseOut={(e) => {
+                        e.currentTarget.style.borderColor = 'var(--border-subtle)';
+                        e.currentTarget.style.transform = 'translateY(0)';
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                          <h3 style={{ color: 'var(--accent-gold)', fontFamily: 'var(--font-heading)', margin: 0, fontSize: '1.35rem' }}>
+                            {cohort.name}
+                          </h3>
+                          <span style={{
+                            padding: '2px 8px',
+                            borderRadius: '12px',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            background: cohort.is_active ? 'rgba(0, 204, 102, 0.12)' : 'rgba(255, 77, 79, 0.12)',
+                            color: cohort.is_active ? '#00cc66' : '#ff4d4f',
+                            border: `1px solid ${cohort.is_active ? 'rgba(0, 204, 102, 0.35)' : 'rgba(255, 77, 79, 0.35)'}`
+                          }}>
+                            {isLatestActive ? 'Current Intake' : cohort.is_active ? 'Active' : 'Inactive'}
+                          </span>
+                        </div>
+                        <p style={{ color: 'var(--text-ivory)', fontSize: '1.1rem', fontWeight: 600, margin: '0.5rem 0 0 0' }}>
+                          {count} {count === 1 ? 'Student' : 'Students'}
+                        </p>
+                      </div>
+                      <div style={{ marginTop: '1.25rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        <span>Academic Cycle</span>
+                        <span style={{ color: 'var(--accent-gold)', fontWeight: 600 }}>View Students →</span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+
+              {unassignedCount > 0 && (
+                <Link to="/students/year/unassigned" style={{ textDecoration: 'none' }}>
+                  <div
+                    className="glass-panel"
+                    style={{
+                      padding: '1.75rem',
+                      cursor: 'pointer',
+                      transition: 'transform 0.2s, border-color 0.2s',
+                      border: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      minHeight: '155px'
+                    }}
+                    onMouseOver={(e) => {
+                      e.currentTarget.style.borderColor = 'var(--accent-gold)';
+                      e.currentTarget.style.transform = 'translateY(-2px)';
+                    }}
+                    onMouseOut={(e) => {
+                      e.currentTarget.style.borderColor = 'var(--border-subtle)';
+                      e.currentTarget.style.transform = 'translateY(0)';
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                        <h3 style={{ color: 'var(--text-ivory)', fontFamily: 'var(--font-heading)', margin: 0, fontSize: '1.35rem' }}>
+                          Unassigned
+                        </h3>
+                        <span style={{
+                          padding: '2px 8px',
+                          borderRadius: '12px',
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                          background: 'rgba(255, 170, 51, 0.12)',
+                          color: '#ffaa33',
+                          border: '1px solid rgba(255, 170, 51, 0.35)'
+                        }}>
+                          No Cycle
+                        </span>
+                      </div>
+                      <p style={{ color: 'var(--text-ivory)', fontSize: '1.1rem', fontWeight: 600, margin: '0.5rem 0 0 0' }}>
+                        {unassignedCount} {unassignedCount === 1 ? 'Student' : 'Students'}
+                      </p>
+                    </div>
+                    <div style={{ marginTop: '1.25rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      <span>Unassigned Cohort</span>
+                      <span style={{ color: 'var(--accent-gold)', fontWeight: 600 }}>View Students →</span>
+                    </div>
+                  </div>
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const CohortStudentsList = () => {
+  const { cohortId } = useParams();
+  const navigate = useNavigate();
+  const [students, setStudents] = useState([]);
+  const [cohortName, setCohortName] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [studentPage, setStudentPage] = useState(0);
+  const [studentCount, setStudentCount] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const PAGE_SIZE = 100;
+
+  const fetchCohortStudents = async (page, search = '') => {
+    setLoading(true);
+    const isUnassigned = cohortId === 'unassigned';
+
+    if (isUnassigned) {
+      setCohortName('Unassigned');
+    } else {
+      const { data: cohortData } = await supabase
+        .from('academic_years')
+        .select('name')
+        .eq('id', cohortId)
+        .single();
+      setCohortName(cohortData?.name || 'Academic Cycle');
+    }
+
+    const from = page * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
+    const trimmed = search.trim();
+
+    let countQuery = supabase
+      .from('profiles')
+      .select('id', { count: 'exact', head: true })
+      .eq('role', 'candidate');
+    let listQuery = supabase
+      .from('profiles')
+      .select('*')
+      .eq('role', 'candidate')
+      .order('full_name', { ascending: true })
+      .range(from, to);
+
+    if (isUnassigned) {
+      countQuery = countQuery.is('cohort_id', null);
+      listQuery = listQuery.is('cohort_id', null);
+    } else {
+      countQuery = countQuery.eq('cohort_id', cohortId);
+      listQuery = listQuery.eq('cohort_id', cohortId);
+    }
+
+    if (trimmed) {
+      const pattern = `%${trimmed}%`;
+      const orFilter = `full_name.ilike.${pattern},email.ilike.${pattern},matriculation_number.ilike.${pattern}`;
+      countQuery = countQuery.or(orFilter);
+      listQuery = listQuery.or(orFilter);
+    }
+
+    const [{ count }, { data }] = await Promise.all([countQuery, listQuery]);
+    if (count !== null) setStudentCount(count);
+    if (data) setStudents(data);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchCohortStudents(studentPage, searchQuery);
+  }, [cohortId, studentPage]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    if (studentPage !== 0) {
+      setStudentPage(0);
+    } else {
+      fetchCohortStudents(0, searchQuery);
+    }
+  };
+
+  return (
+    <div style={{ animation: 'fadeIn 0.5s ease-out' }}>
+      <div style={{ marginBottom: '1.5rem' }}>
+        <button onClick={() => navigate('/students')} className="btn-premium secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
+          ← Back to Academic Years
+        </button>
+      </div>
+
+      <header style={{ borderBottom: '1px solid var(--border-subtle)', paddingBottom: '1.5rem', marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem' }}>
+        <div>
+          <h2 style={{ color: 'var(--accent-gold)', fontFamily: 'var(--font-heading)', marginBottom: '0.25rem' }}>{cohortName || 'Loading...'}</h2>
+          <p style={{ color: 'var(--text-muted)', margin: 0 }}>
+            {studentCount} registered {studentCount === 1 ? 'student' : 'students'} in this academic cycle
+          </p>
+        </div>
+
+        <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            placeholder="Search name, matric, or email..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{
+              padding: '0.5rem 0.75rem',
+              background: 'var(--bg-surface-solid)',
+              border: '1px solid var(--border-subtle)',
+              color: 'var(--text-ivory)',
+              borderRadius: '4px',
+              outline: 'none',
+              minWidth: '220px'
+            }}
+          />
+          <button type="submit" className="btn-premium primary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}>
+            Search
+          </button>
+          {searchQuery && (
+            <button
+              type="button"
+              className="btn-premium"
+              style={{ padding: '0.5rem 0.75rem', fontSize: '0.85rem' }}
+              onClick={() => {
+                setSearchQuery('');
+                setStudentPage(0);
+                fetchCohortStudents(0, '');
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </form>
+      </header>
+
+      {loading ? (
+        <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '2rem' }}>Loading students...</div>
+      ) : (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
               Showing {students.length} of {studentCount} students
             </span>
@@ -219,60 +467,56 @@ const StudentDirectory = () => {
               >Next</button>
             </div>
           </div>
-          {Object.keys(groupedStudents).length === 0 ? (
-            <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '2rem', background: 'var(--bg-surface-solid)' }}>No students found.</div>
+
+          {students.length === 0 ? (
+            <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '2rem', background: 'var(--bg-surface-solid)', borderRadius: '6px' }}>
+              No students found in this academic year.
+            </div>
           ) : (
-            Object.keys(groupedStudents).map(cohortName => (
-              <div key={cohortName} style={{ marginBottom: '3rem' }}>
-                <h3 style={{ color: 'var(--accent-gold)', marginBottom: '1rem', borderBottom: '1px dashed var(--border-subtle)', paddingBottom: '0.5rem' }}>
-                  {cohortName}
-                </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
-                  {groupedStudents[cohortName].map(s => (
-                    <Link to={`/students/${s.id}`} key={s.id} style={{ textDecoration: 'none' }}>
-                      <div className="glass-panel" style={{ padding: '1.5rem', cursor: 'pointer', transition: 'transform 0.2s, border-color 0.2s', border: '1px solid var(--border-subtle)' }} 
-                           onMouseOver={(e) => e.currentTarget.style.borderColor = 'var(--accent-gold)'}
-                           onMouseOut={(e) => e.currentTarget.style.borderColor = 'var(--border-subtle)'}>
-                        <h4 style={{ color: 'var(--text-ivory)', marginBottom: '0.5rem' }}>{s.full_name}</h4>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                          <span>Matriculation: <strong style={{ color: '#aaa' }}>{s.matriculation_number || 'N/A'}</strong></span>
-                          {s.registration_type === 'supernatural' ? (
-                            <>
-                              {s.course_of_selection && (
-                                <span>Course: <strong style={{ color: 'var(--accent-gold)' }}>{s.course_of_selection}</strong></span>
-                              )}
-                              {s.programme_applied && (
-                                <span>
-                                  Mode: <strong style={{ color: /\bphysical\b/i.test(s.programme_applied) ? '#fbbf24' : '#38bdf8' }}>
-                                    {s.programme_applied}
-                                  </strong>
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <span>Semester: <strong style={{ color: '#aaa' }}>{s.semester || 'First'}</strong></span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
+              {students.map(s => (
+                <Link to={`/students/${s.id}`} key={s.id} style={{ textDecoration: 'none' }}>
+                  <div className="glass-panel" style={{ padding: '1.5rem', cursor: 'pointer', transition: 'transform 0.2s, border-color 0.2s', border: '1px solid var(--border-subtle)' }}
+                       onMouseOver={(e) => e.currentTarget.style.borderColor = 'var(--accent-gold)'}
+                       onMouseOut={(e) => e.currentTarget.style.borderColor = 'var(--border-subtle)'}>
+                    <h4 style={{ color: 'var(--text-ivory)', marginBottom: '0.5rem' }}>{s.full_name}</h4>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                      <span>Matriculation: <strong style={{ color: '#aaa' }}>{s.matriculation_number || 'N/A'}</strong></span>
+                      {s.registration_type === 'supernatural' ? (
+                        <>
+                          {s.course_of_selection && (
+                            <span>Course: <strong style={{ color: 'var(--accent-gold)' }}>{s.course_of_selection}</strong></span>
                           )}
-                          <span>Email: {s.email}</span>
-                          <span style={{ marginTop: '0.5rem' }}>
-                            Status: <span style={{ 
-                              color: s.is_active ? '#00cc66' : '#ffaa33', 
-                              fontWeight: 'bold',
-                              fontSize: '0.75rem',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              background: s.is_active ? 'rgba(0,204,102,0.1)' : 'rgba(255,170,51,0.1)',
-                              border: `1px solid ${s.is_active ? '#00cc66' : '#ffaa33'}`
-                            }}>
-                              {s.is_active ? 'ACTIVE' : 'INACTIVE'}
+                          {s.programme_applied && (
+                            <span>
+                              Mode: <strong style={{ color: /\bphysical\b/i.test(s.programme_applied) ? '#fbbf24' : '#38bdf8' }}>
+                                {s.programme_applied}
+                              </strong>
                             </span>
-                          </span>
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ))
+                          )}
+                        </>
+                      ) : (
+                        <span>Semester: <strong style={{ color: '#aaa' }}>{s.semester || 'First'}</strong></span>
+                      )}
+                      <span>Email: {s.email}</span>
+                      <span style={{ marginTop: '0.5rem' }}>
+                        Status: <span style={{
+                          color: s.is_active ? '#00cc66' : '#ffaa33',
+                          fontWeight: 'bold',
+                          fontSize: '0.75rem',
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          background: s.is_active ? 'rgba(0,204,102,0.1)' : 'rgba(255,170,51,0.1)',
+                          border: `1px solid ${s.is_active ? '#00cc66' : '#ffaa33'}`
+                        }}>
+                          {s.is_active ? 'ACTIVE' : 'INACTIVE'}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -355,7 +599,7 @@ const StudentDetail = () => {
       toast.error(error.message);
     } else {
       toast.success("Account deleted successfully.");
-      navigate('/students');
+      navigate(`/students/year/${student.cohort_id || 'unassigned'}`);
     }
   };
 
@@ -364,9 +608,12 @@ const StudentDetail = () => {
 
   return (
     <div style={{ animation: 'fadeIn 0.5s ease-out' }}>
-      <div style={{ marginBottom: '2rem' }}>
-        <button onClick={() => navigate('/students')} className="btn-premium secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
-          ← Back to Directory
+      <div style={{ marginBottom: '2rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+        <button onClick={() => navigate(`/students/year/${student.cohort_id || 'unassigned'}`)} className="btn-premium secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
+          ← Back to {cohortName} List
+        </button>
+        <button onClick={() => navigate('/students')} className="btn-premium" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
+          All Academic Years
         </button>
       </div>
 
@@ -536,6 +783,7 @@ const AdminStudentsFlow = () => {
       <div className="glass-panel" style={{ maxWidth: '1000px', width: '100%', padding: '2rem' }}>
         <Routes>
           <Route path="/" element={<StudentDirectory />} />
+          <Route path="/year/:cohortId" element={<CohortStudentsList />} />
           <Route path="/:id" element={<StudentDetail />} />
         </Routes>
       </div>
