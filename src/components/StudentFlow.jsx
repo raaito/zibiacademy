@@ -1065,9 +1065,65 @@ useEffect(() => {
               <div>
                 <h2 style={{ color: 'var(--text-ivory)', fontFamily: 'var(--font-heading)' }}>Student Dashboard</h2>
                 <p style={{ color: 'var(--text-muted)' }}>Welcome, {profile?.full_name} ({profile?.matriculation_number})</p>
+                {(() => {
+                  if (profile?.registration_type === 'supernatural') {
+                    const [ssnMode, ssnSchedule] = (profile?.programme_applied || '').split(' — ');
+                    const isPhysical = /\bphysical\b/i.test(profile?.programme_applied || '');
+                    return (
+                      <div style={{ marginTop: '0.75rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+                        {profile?.course_of_selection && (
+                          <span style={{
+                            fontSize: '0.78rem',
+                            padding: '3px 10px',
+                            borderRadius: '4px',
+                            background: 'rgba(197, 160, 89, 0.14)',
+                            border: '1px solid rgba(197, 160, 89, 0.4)',
+                            color: 'var(--accent-gold)',
+                            fontWeight: 600
+                          }}>
+                            {profile.course_of_selection}
+                          </span>
+                        )}
+                        {ssnMode && (
+                          <span style={{
+                            fontSize: '0.78rem',
+                            padding: '3px 10px',
+                            borderRadius: '4px',
+                            background: isPhysical ? 'rgba(245, 158, 11, 0.15)' : 'rgba(56, 189, 248, 0.15)',
+                            border: `1px solid ${isPhysical ? 'rgba(245, 158, 11, 0.45)' : 'rgba(56, 189, 248, 0.45)'}`,
+                            color: isPhysical ? '#fbbf24' : '#38bdf8',
+                            fontWeight: 700
+                          }}>
+                            {isPhysical ? '🏛️ Physical' : `🌐 ${ssnMode}`}
+                          </span>
+                        )}
+                        {ssnSchedule && (
+                          <span style={{ fontSize: '0.84rem', color: 'var(--text-ivory)' }}>
+                            • {ssnSchedule}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  }
+                  if (profile?.programme_applied || profile?.course_of_selection) {
+                    return (
+                      <div style={{ marginTop: '0.5rem', fontSize: '0.84rem', color: 'var(--accent-gold)' }}>
+                        {[profile?.programme_applied, profile?.course_of_selection].filter(Boolean).join(' • ')}
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
               <div style={{ textAlign: 'right' }}>
                 <span style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Academic Track: <strong style={{ color: 'var(--text-ivory)' }}>{profile?.program_type === 'stretch' ? 'Intensive (Stretch)' : 'Standard (Multi-Semester)'}</strong></span>
+                {profile?.registration_type === 'supernatural' && profile?.programme_applied && (
+                  <span style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                    Study Mode: <strong style={{ color: /\bphysical\b/i.test(profile.programme_applied) ? '#fbbf24' : '#38bdf8' }}>
+                      {profile.programme_applied.split(' — ')[0]}
+                    </strong>
+                  </span>
+                )}
                 {profile?.program_type !== 'stretch' && (
                   <span style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Current Semester: <strong style={{ color: 'var(--text-ivory)' }}>{profile?.semester || 'First'}</strong></span>
                 )}

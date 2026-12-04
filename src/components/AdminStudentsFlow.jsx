@@ -108,7 +108,7 @@ const StudentDirectory = () => {
 
       let headers = [];
       if (exportConfig.personal) headers.push('Full Name', 'Email', 'Telephone', 'Address');
-      if (exportConfig.academic) headers.push('Matriculation', 'Program Type', 'Semester', 'Cohort', 'Registration Form');
+      if (exportConfig.academic) headers.push('Matriculation', 'Program Type', 'Semester', 'Cohort', 'Registration Form', 'Programme Applied', 'Course of Selection');
       if (exportConfig.background) headers.push('Occupation', 'Church Attended', 'Highest Qualification');
       
       const courseHeaders = Array.from(allCourseNames).map(name => `${name} (Score)`);
@@ -117,7 +117,7 @@ const StudentDirectory = () => {
       const rows = allStudentsData.map(c => {
         let row = [];
         if (exportConfig.personal) row.push(`"${c.full_name || ''}"`, `"${c.email || ''}"`, `"${c.telephone || ''}"`, `"${c.address || ''}"`);
-        if (exportConfig.academic) row.push(`"${c.matriculation_number || ''}"`, `"${c.program_type || ''}"`, `"${c.semester || ''}"`, `"${getCohortName(c.cohort_id)}"`, `"${c.registration_type || 'general'}"`);
+        if (exportConfig.academic) row.push(`"${c.matriculation_number || ''}"`, `"${c.program_type || ''}"`, `"${c.semester || ''}"`, `"${getCohortName(c.cohort_id)}"`, `"${c.registration_type || 'general'}"`, `"${c.programme_applied || ''}"`, `"${c.course_of_selection || ''}"`);
         if (exportConfig.background) row.push(`"${c.occupation || ''}"`, `"${c.church_attended || ''}"`, `"${c.highest_qualification || ''}"`);
         
         if (exportConfig.scores) {
@@ -236,7 +236,22 @@ const StudentDirectory = () => {
                         <h4 style={{ color: 'var(--text-ivory)', marginBottom: '0.5rem' }}>{s.full_name}</h4>
                         <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                           <span>Matriculation: <strong style={{ color: '#aaa' }}>{s.matriculation_number || 'N/A'}</strong></span>
-                          <span>Semester: <strong style={{ color: '#aaa' }}>{s.semester || 'First'}</strong></span>
+                          {s.registration_type === 'supernatural' ? (
+                            <>
+                              {s.course_of_selection && (
+                                <span>Course: <strong style={{ color: 'var(--accent-gold)' }}>{s.course_of_selection}</strong></span>
+                              )}
+                              {s.programme_applied && (
+                                <span>
+                                  Mode: <strong style={{ color: /\bphysical\b/i.test(s.programme_applied) ? '#fbbf24' : '#38bdf8' }}>
+                                    {s.programme_applied}
+                                  </strong>
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span>Semester: <strong style={{ color: '#aaa' }}>{s.semester || 'First'}</strong></span>
+                          )}
                           <span>Email: {s.email}</span>
                           <span style={{ marginTop: '0.5rem' }}>
                             Status: <span style={{ 
@@ -422,12 +437,29 @@ const StudentDetail = () => {
         <div style={{ gridColumn: '1 / -1' }}>
           <strong style={{ color: 'var(--text-muted)' }}>Registration Form Used:</strong><br/>
           <span style={{ color: 'var(--accent-gold)' }}>
-            {student.registration_type === 'supernatural' ? 'School of Supernatural (Feb 2026 Session)' : 
-             student.registration_type === 'theology' ? 'ZIBI - Theology Course - 2025' : 
-             'ZIBI Application Form (General)'}
+            {student.registration_type === 'supernatural'
+              ? (student.programme_applied ? 'School of Supernatural (2027 Session)' : 'School of Supernatural (Feb 2026 Session)')
+              : student.registration_type === 'theology'
+                ? 'ZIBI - Theology Course - 2025'
+                : 'ZIBI Application Form (General)'}
           </span>
         </div>
-        <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-muted)' }}>Programme Applied For:</strong><br/>{student.programme_applied || 'N/A'}</div>
+        {student.registration_type === 'supernatural' && student.programme_applied && student.programme_applied.includes(' — ') ? (
+          <>
+            <div>
+              <strong style={{ color: 'var(--text-muted)' }}>Edition / Study Mode:</strong><br/>
+              <span style={{ color: /\bphysical\b/i.test(student.programme_applied) ? '#fbbf24' : '#38bdf8', fontWeight: 600 }}>
+                {student.programme_applied.split(' — ')[0]}
+              </span>
+            </div>
+            <div>
+              <strong style={{ color: 'var(--text-muted)' }}>Program Session:</strong><br/>
+              {student.programme_applied.split(' — ')[1]}
+            </div>
+          </>
+        ) : (
+          <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-muted)' }}>Programme Applied For:</strong><br/>{student.programme_applied || 'N/A'}</div>
+        )}
         <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-muted)' }}>Course of Selection:</strong><br/>{student.course_of_selection || 'N/A'}</div>
         <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-muted)' }}>Reason for Application:</strong><br/>{student.reason_for_application || 'N/A'}</div>
         <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-muted)' }}>Sponsorship Details:</strong><br/>{student.sponsorship_details || 'N/A'}</div>

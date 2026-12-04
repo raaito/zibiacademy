@@ -34,6 +34,8 @@ const RegisterFlow = () => {
   const [researchInterest, setResearchInterest] = useState('');
   const [sponsorshipDetails, setSponsorshipDetails] = useState('');
   const [courseOfSelection, setCourseOfSelection] = useState('');
+  const [ssnEdition, setSsnEdition] = useState('');
+  const [ssnProgramDetail, setSsnProgramDetail] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [avatarFile, setAvatarFile] = useState(null);
 
@@ -157,6 +159,10 @@ const RegisterFlow = () => {
         console.warn('Could not determine active cohort for new registrant:', err);
       }
 
+      const resolvedProgrammeApplied = registrationType === 'supernatural'
+        ? [ssnEdition, ssnProgramDetail].filter(Boolean).join(' — ')
+        : programmeApplied;
+
       const { error: profileError } = await supabase.from('profiles').insert({
         id: data.user.id,
         email: regEmail,
@@ -166,7 +172,7 @@ const RegisterFlow = () => {
         is_active: false,
         cohort_id: defaultCohortId,
         program_type: (courseOfSelection.includes('PGD') || courseOfSelection.includes('Diploma') || courseOfSelection.includes('Certificate')) ? 'multi-semester' : 'stretch',
-        programme_applied: programmeApplied,
+        programme_applied: resolvedProgrammeApplied,
         telephone: telephone,
         address: address,
         date_of_birth: dateOfBirth,
@@ -216,7 +222,7 @@ const RegisterFlow = () => {
                 type="button"
                 className="btn-premium primary"
                 style={{ marginBottom: '1rem', width: '100%', padding: '1rem', fontSize: '1rem' }}
-                onClick={() => { setRegistrationType('general'); setStep('register'); setCourseOfSelection(''); setProgrammeApplied(''); }}
+                onClick={() => { setRegistrationType('general'); setStep('register'); setCourseOfSelection(''); setProgrammeApplied(''); setSsnEdition(''); setSsnProgramDetail(''); }}
               >
                 ZIBI Application Form 2027
               </button>
@@ -224,7 +230,7 @@ const RegisterFlow = () => {
                 type="button"
                 className="btn-premium primary"
                 style={{ marginBottom: '1rem', width: '100%', padding: '1rem', fontSize: '1rem' }}
-                onClick={() => { setRegistrationType('supernatural'); setStep('register'); setCourseOfSelection(''); setProgrammeApplied(''); }}
+                onClick={() => { setRegistrationType('supernatural'); setStep('register'); setCourseOfSelection(''); setProgrammeApplied(''); setSsnEdition(''); setSsnProgramDetail(''); }}
               >
                 SSN BASIC & ADVANCED (2027 Session)
               </button>
@@ -383,7 +389,16 @@ const RegisterFlow = () => {
                 )}
                 <div className="input-group" style={{ marginBottom: 0 }}>
                   <label>Course of Selection * {programmeApplied === 'ZIBI STEP' && <span style={{ color: '#00cc66', fontSize: '0.75rem', fontWeight: 'normal' }}>(Auto-assigned for STEP)</span>}</label>
-                  <select required value={courseOfSelection} onChange={e => setCourseOfSelection(e.target.value)} disabled={programmeApplied === 'ZIBI STEP'}>
+                  <select
+                    required
+                    value={courseOfSelection}
+                    onChange={e => {
+                      setCourseOfSelection(e.target.value);
+                      setSsnEdition('');
+                      setSsnProgramDetail('');
+                    }}
+                    disabled={programmeApplied === 'ZIBI STEP'}
+                  >
                     <option value="">- Select Course -</option>
                     {registrationType === 'general' && (
                       <>
@@ -401,6 +416,64 @@ const RegisterFlow = () => {
                     )}
                   </select>
                 </div>
+
+                {registrationType === 'supernatural' && (
+                  <>
+                    <div className="input-group" style={{ marginBottom: 0 }}>
+                      <label>Edition / Study Mode *</label>
+                      <select
+                        required
+                        value={ssnEdition}
+                        disabled={!courseOfSelection}
+                        onChange={e => {
+                          const nextEdition = e.target.value;
+                          setSsnEdition(nextEdition);
+                          if (courseOfSelection === 'School of Supernatural - Basic Studies' && nextEdition === 'Online Edition') {
+                            setSsnProgramDetail('February - One Month Online Certificate program');
+                          } else if (courseOfSelection === 'School of Supernatural - Advanced Studies' && nextEdition === 'Online') {
+                            setSsnProgramDetail('January - One Month Online Certificate program');
+                          } else if (courseOfSelection === 'School of Supernatural - Advanced Studies' && nextEdition === 'Physical') {
+                            setSsnProgramDetail('January - One Month Physical program');
+                          } else {
+                            setSsnProgramDetail('');
+                          }
+                        }}
+                      >
+                        <option value="">{courseOfSelection ? '- Select Edition -' : '- Select Course First -'}</option>
+                        {courseOfSelection === 'School of Supernatural - Basic Studies' && (
+                          <option value="Online Edition">Online Edition</option>
+                        )}
+                        {courseOfSelection === 'School of Supernatural - Advanced Studies' && (
+                          <>
+                            <option value="Online">Online</option>
+                            <option value="Physical">Physical</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+
+                    <div className="input-group" style={{ marginBottom: 0, gridColumn: '1 / -1' }}>
+                      <label>Program Session *</label>
+                      <select
+                        required
+                        value={ssnProgramDetail}
+                        disabled={!ssnEdition}
+                        onChange={e => setSsnProgramDetail(e.target.value)}
+                      >
+                        <option value="">{ssnEdition ? '- Select Program Session -' : '- Select Edition Above First -'}</option>
+                        {courseOfSelection === 'School of Supernatural - Basic Studies' && ssnEdition === 'Online Edition' && (
+                          <option value="February - One Month Online Certificate program">February - One Month Online Certificate program</option>
+                        )}
+                        {courseOfSelection === 'School of Supernatural - Advanced Studies' && ssnEdition === 'Online' && (
+                          <option value="January - One Month Online Certificate program">January - One Month Online Certificate program</option>
+                        )}
+                        {courseOfSelection === 'School of Supernatural - Advanced Studies' && ssnEdition === 'Physical' && (
+                          <option value="January - One Month Physical program">January - One Month Physical program</option>
+                        )}
+                      </select>
+                    </div>
+                  </>
+                )}
 
                 <div className="input-group" style={{ marginBottom: 0, gridColumn: '1 / -1' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
