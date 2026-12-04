@@ -192,7 +192,7 @@ const RegisterFlow = () => {
                 style={{ marginBottom: '1rem', width: '100%', padding: '1rem', fontSize: '1rem' }}
                 onClick={() => { setRegistrationType('general'); setStep('register'); setCourseOfSelection(''); setProgrammeApplied(''); }}
               >
-                ZIBI Application Form 2026
+                ZIBI Application Form 2027
               </button>
               <button
                 type="button"
@@ -200,7 +200,7 @@ const RegisterFlow = () => {
                 style={{ marginBottom: '1rem', width: '100%', padding: '1rem', fontSize: '1rem' }}
                 onClick={() => { setRegistrationType('supernatural'); setStep('register'); setCourseOfSelection(''); setProgrammeApplied(''); }}
               >
-                SSN BASIC & ADVANCED (June/August 2026 Session)
+                SSN BASIC & ADVANCED (2027 Session)
               </button>
               {/* <button
                 type="button"
@@ -208,7 +208,7 @@ const RegisterFlow = () => {
                 style={{ marginBottom: '1rem', width: '100%', padding: '1rem', fontSize: '1rem' }}
                 onClick={() => { setRegistrationType('theology'); setStep('register'); }}
               >
-                ZIBI - Theology Course - 2026
+                ZIBI - Theology Course - 2027
               </button> */}
             </div>
             <footer className="login-footer">
@@ -221,9 +221,9 @@ const RegisterFlow = () => {
           <>
             <header className="login-header">
               <h2>
-                {registrationType === 'general' && 'ZIBI Application Form'}
-                {registrationType === 'supernatural' && 'REGISTRATION FOR SSN BASIC & ADVANCED (JUNE/AUGUST 2026 SESSION)'}
-                {/* {registrationType === 'theology' && 'ZIBI - THEOLOGY COURSE - 2026'}  */}
+                {registrationType === 'general' && 'ZIBI Application Form 2027'}
+                {registrationType === 'supernatural' && 'REGISTRATION FOR SSN BASIC & ADVANCED (2027 SESSION)'}
+                {/* {registrationType === 'theology' && 'ZIBI - THEOLOGY COURSE - 2027'}  */}
               </h2>
               <p>Please complete your application for admission.</p>
             </header>
