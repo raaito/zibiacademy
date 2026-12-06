@@ -1,20 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 
 const ResetPasswordFlow = () => {
   const { user, loading, isPasswordRecovery, clearPasswordRecovery } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
 
-  // Fallback request-link state if link is missing/expired
-  const [requestEmail, setRequestEmail] = useState('');
+  // Request-link state when navigated from Login or when link is missing/expired
+  const [requestEmail, setRequestEmail] = useState(() => location.state?.email || '');
   const [requestSent, setRequestSent] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [urlError] = useState(() => {
@@ -191,11 +192,11 @@ const ResetPasswordFlow = () => {
         ) : (
           <>
             <header className="login-header">
-              <h2>Reset Link Unavailable</h2>
+              <h2>{urlError ? 'Reset Link Expired or Invalid' : 'Reset Passphrase'}</h2>
               <p>
                 {urlError
-                  ? 'This password reset link is invalid or has expired.'
-                  : 'Request a fresh password reset link sent to your registered email.'}
+                  ? 'Please request a fresh password reset link below.'
+                  : 'Enter your registered email to receive a secure, single-use reset link.'}
               </p>
             </header>
             {urlError && (
@@ -212,46 +213,52 @@ const ResetPasswordFlow = () => {
                 {urlError}
               </div>
             )}
-            {requestSent ? (
+            {requestSent && (
               <div style={{
-                padding: '1.25rem',
+                padding: '1rem',
                 background: 'rgba(197, 160, 89, 0.1)',
                 border: '1px solid var(--accent-gold)',
                 borderRadius: '6px',
-                marginBottom: '1.5rem',
+                marginBottom: '1.25rem',
                 textAlign: 'center',
                 color: 'var(--text-ivory)',
-                fontSize: '0.9rem',
+                fontSize: '0.88rem',
                 lineHeight: 1.5
               }}>
                 If an account exists for <strong>{requestEmail}</strong>, a reset link has been sent. Please check your inbox and spam folder.
               </div>
-            ) : (
-              <form className="login-form" onSubmit={handleRequestNewLink}>
-                <div className="input-group">
-                  <label>Registered Email Address</label>
-                  <input
-                    type="email"
-                    placeholder="Enter your email"
-                    required
-                    disabled={isSubmitting}
-                    value={requestEmail}
-                    onChange={e => setRequestEmail(e.target.value)}
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="btn-premium primary login-btn"
-                  disabled={isSubmitting || cooldown > 0}
-                  style={{ opacity: isSubmitting || cooldown > 0 ? 0.7 : 1 }}
-                >
-                  {isSubmitting ? 'Sending Link…' : cooldown > 0 ? `Resend in ${cooldown}s` : 'Send Reset Link'}
-                </button>
-              </form>
             )}
+            <form className="login-form" onSubmit={handleRequestNewLink}>
+              <div className="input-group">
+                <label>Registered Email Address</label>
+                <input
+                  type="email"
+                  placeholder="Enter your email"
+                  required
+                  disabled={isSubmitting}
+                  value={requestEmail}
+                  onChange={e => setRequestEmail(e.target.value)}
+                />
+              </div>
+              <br />
+              <button
+                type="submit"
+                className="btn-premium primary login-btn"
+                disabled={isSubmitting || cooldown > 0}
+                style={{ opacity: isSubmitting || cooldown > 0 ? 0.7 : 1, cursor: isSubmitting ? 'wait' : 'pointer' }}
+              >
+                {isSubmitting
+                  ? 'Sending Link…'
+                  : cooldown > 0
+                    ? `Resend Available in ${cooldown}s`
+                    : requestSent
+                      ? 'Resend Reset Link'
+                      : 'Send Reset Link'}
+              </button>
+            </form>
             <footer className="login-footer">
               <button onClick={() => navigate('/')} className="btn-premium secondary" style={{ width: '100%' }}>
-                Return to Login
+                Back to Login
               </button>
             </footer>
           </>

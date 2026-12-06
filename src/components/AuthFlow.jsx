@@ -18,12 +18,6 @@ const AuthFlow = () => {
   const [loginAttempts, setLoginAttempts] = useState(0);
   const [loginCooldown, setLoginCooldown] = useState(0);
 
-  // Password reset request states
-  const [resetEmail, setResetEmail] = useState('');
-  const [resetSent, setResetSent] = useState(false);
-  const [resetLoading, setResetLoading] = useState(false);
-  const [resetCooldown, setResetCooldown] = useState(0);
-
   // Register states
   const [regFullName, setRegFullName] = useState('');
   const [regMatriculation, setRegMatriculation] = useState('');
@@ -131,8 +125,15 @@ const AuthFlow = () => {
   useEffect(() => {
     if (loading) return;
 
-    if (isPasswordRecovery) {
-      navigate('/reset-password', { replace: true });
+    const hash = typeof window !== 'undefined' ? window.location.hash : '';
+    const search = typeof window !== 'undefined' ? window.location.search : '';
+    if (
+      isPasswordRecovery ||
+      hash.includes('type=recovery') ||
+      search.includes('type=recovery') ||
+      hash.includes('error_description=')
+    ) {
+      navigate(`/reset-password${search}${hash}`, { replace: true });
       return;
     }
 
@@ -168,42 +169,6 @@ const AuthFlow = () => {
       return () => clearInterval(t);
     }
   }, [loginCooldown]);
-
-  useEffect(() => {
-    if (resetCooldown > 0) {
-      const t = setInterval(() => setResetCooldown(c => Math.max(0, c - 1)), 1000);
-      return () => clearInterval(t);
-    }
-  }, [resetCooldown]);
-
-  const handleForgotPasswordSubmit = async (e) => {
-    e.preventDefault();
-    if (resetCooldown > 0) {
-      toast.error(`Please wait ${resetCooldown}s before requesting another reset link.`);
-      return;
-    }
-    const cleanEmail = resetEmail.trim().toLowerCase();
-    if (!cleanEmail) {
-      toast.error('Please enter your email address.');
-      return;
-    }
-
-    setResetLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-      redirectTo: `${window.location.origin}/reset-password`
-    });
-
-    if (error && (error.status === 429 || /rate limit|too many/i.test(error.message || ''))) {
-      toast.error('Too many reset requests. Please wait a moment and try again.');
-      setResetLoading(false);
-      return;
-    }
-
-    setResetSent(true);
-    setResetCooldown(60);
-    setResetLoading(false);
-    toast.success('If an account exists for that email, a reset link has been sent.');
-  };
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -341,146 +306,77 @@ const AuthFlow = () => {
   return (
     <main className="login-wrapper">
       <div className="glass-panel login-card">
-        {step === 'forgot_password' ? (
-          <>
-            <header className="login-header">
-              <h2>Reset Passphrase</h2>
-              <p>Enter your registered email to receive a secure, single-use reset link.</p>
-            </header>
-            {resetSent && (
-              <div style={{
-                padding: '1rem',
-                background: 'rgba(197, 160, 89, 0.1)',
-                border: '1px solid var(--accent-gold)',
-                borderRadius: '6px',
-                marginBottom: '1.5rem',
-                color: 'var(--text-ivory)',
-                fontSize: '0.88rem',
-                lineHeight: 1.5,
-                textAlign: 'center'
-              }}>
-                If an account exists for <strong>{resetEmail}</strong>, a password reset link has been sent. Check your inbox and spam folder.
-              </div>
-            )}
-            <form className="login-form" onSubmit={handleForgotPasswordSubmit}>
-              <div className="input-group">
-                <label>Registered Email</label>
-                <input
-                  type="email"
-                  placeholder="Enter your email"
-                  disabled={resetLoading}
-                  value={resetEmail}
-                  onChange={e => setResetEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <br />
-              <button
-                type="submit"
-                className="btn-premium primary login-btn"
-                disabled={resetLoading || resetCooldown > 0}
-                style={{ opacity: resetLoading || resetCooldown > 0 ? 0.7 : 1, cursor: resetLoading ? 'wait' : 'pointer' }}
-              >
-                {resetLoading
-                  ? 'Sending Link…'
-                  : resetCooldown > 0
-                    ? `Resend Available in ${resetCooldown}s`
-                    : resetSent
-                      ? 'Resend Reset Link'
-                      : 'Send Reset Link'}
-              </button>
-            </form>
-            <footer className="login-footer">
+        <header className="login-header">
+          <h2>Portal Access</h2>
+          <p>Authorized personnel and registered students only.</p>
+        </header>
+        <form className="login-form" onSubmit={handleLoginSubmit}>
+          {errorMsg && (
+            <div style={{ color: '#ff4d4f', background: 'rgba(255,77,79,0.1)', padding: '1rem', borderRadius: '4px', marginBottom: '1.5rem', fontSize: '0.9rem', border: '1px solid rgba(255,77,79,0.2)', textAlign: 'center', lineHeight: '1.4' }}>
+              <strong>⚠️ {errorMsg}</strong>
+            </div>
+          )}
+          <div className="input-group">
+            <label>Email</label>
+            <input
+              type="email"
+              placeholder="Enter your email"
+              disabled={isLoggingIn}
+              value={loginEmail}
+              onChange={e => setLoginEmail(e.target.value)}
+              required
+            />
+          </div>
+          <div className="input-group">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+              <label style={{ marginBottom: 0 }}>Passphrase</label>
               <button
                 type="button"
-                onClick={() => { setStep('login'); setResetSent(false); }}
-                className="btn-premium secondary"
-                style={{ width: '100%' }}
+                onClick={() => navigate('/reset-password', { state: { email: loginEmail } })}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--accent-gold)',
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  padding: 0
+                }}
               >
-                Back to Login
+                Forgot Passphrase?
               </button>
-            </footer>
-          </>
-        ) : (
-          <>
-            <header className="login-header">
-              <h2>Portal Access</h2>
-              <p>Authorized personnel and registered students only.</p>
-            </header>
-            <form className="login-form" onSubmit={handleLoginSubmit}>
-              {errorMsg && (
-                <div style={{ color: '#ff4d4f', background: 'rgba(255,77,79,0.1)', padding: '1rem', borderRadius: '4px', marginBottom: '1.5rem', fontSize: '0.9rem', border: '1px solid rgba(255,77,79,0.2)', textAlign: 'center', lineHeight: '1.4' }}>
-                  <strong>⚠️ {errorMsg}</strong>
-                </div>
-              )}
-              <div className="input-group">
-                <label>Email</label>
-                <input
-                  type="email"
-                  placeholder="Enter your email"
-                  disabled={isLoggingIn}
-                  value={loginEmail}
-                  onChange={e => setLoginEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="input-group">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                  <label style={{ marginBottom: 0 }}>Passphrase</label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetEmail(loginEmail);
-                      setResetSent(false);
-                      setErrorMsg('');
-                      setStep('forgot_password');
-                    }}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--accent-gold)',
-                      fontSize: '0.78rem',
-                      cursor: 'pointer',
-                      textDecoration: 'underline',
-                      padding: 0
-                    }}
-                  >
-                    Forgot Passphrase?
-                  </button>
-                </div>
-                <input
-                  type="password"
-                  placeholder="••••••••••••"
-                  disabled={isLoggingIn}
-                  value={loginPassword}
-                  onChange={e => setLoginPassword(e.target.value)}
-                  required
-                />
-              </div>
-              <br />
+            </div>
+            <input
+              type="password"
+              placeholder="••••••••••••"
+              disabled={isLoggingIn}
+              value={loginPassword}
+              onChange={e => setLoginPassword(e.target.value)}
+              required
+            />
+          </div>
+          <br />
 
-              <button
-                type="submit"
-                className="btn-premium primary login-btn"
-                disabled={isLoggingIn}
-                style={{ opacity: isLoggingIn ? 0.7 : 1, cursor: isLoggingIn ? 'wait' : 'pointer' }}
-              >
-                {isLoggingIn ? (
-                  <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
-                    <svg viewBox="0 0 50 50" style={{ width: '1.2rem', height: '1.2rem', animation: 'spin 1s linear infinite' }}>
-                      <circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" strokeWidth="4" strokeDasharray="31.4 31.4" strokeLinecap="round"></circle>
-                    </svg>
-                    Authenticating...
-                  </span>
-                ) : "Authenticate"}
-              </button>
-            </form>
-            <footer className="login-footer">
-              <button onClick={() => navigate('/register')} className="btn-premium secondary" style={{ width: '100%', marginBottom: '1rem' }}>Register New Account</button>
-              <button onClick={() => navigate('/staff/register')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '0.8rem', cursor: 'pointer', textDecoration: 'underline' }}>Staff Registration</button>
-            </footer>
-          </>
-        )}
+          <button
+            type="submit"
+            className="btn-premium primary login-btn"
+            disabled={isLoggingIn}
+            style={{ opacity: isLoggingIn ? 0.7 : 1, cursor: isLoggingIn ? 'wait' : 'pointer' }}
+          >
+            {isLoggingIn ? (
+              <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
+                <svg viewBox="0 0 50 50" style={{ width: '1.2rem', height: '1.2rem', animation: 'spin 1s linear infinite' }}>
+                  <circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" strokeWidth="4" strokeDasharray="31.4 31.4" strokeLinecap="round"></circle>
+                </svg>
+                Authenticating...
+              </span>
+            ) : "Authenticate"}
+          </button>
+        </form>
+        <footer className="login-footer">
+          <button onClick={() => navigate('/register')} className="btn-premium secondary" style={{ width: '100%', marginBottom: '1rem' }}>Register New Account</button>
+          <button onClick={() => navigate('/staff/register')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '0.8rem', cursor: 'pointer', textDecoration: 'underline' }}>Staff Registration</button>
+        </footer>
       </div>
     </main>
   );
