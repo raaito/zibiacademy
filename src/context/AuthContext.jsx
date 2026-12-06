@@ -12,9 +12,26 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.hash.includes('type=recovery') ||
+      window.location.search.includes('type=recovery')
+    );
+  });
 
   const profileRef = React.useRef(null);
   profileRef.current = profile;
+  const recoveryRef = React.useRef(isPasswordRecovery);
+
+  useEffect(() => {
+    recoveryRef.current = isPasswordRecovery;
+  }, [isPasswordRecovery]);
+
+  const clearPasswordRecovery = () => {
+    recoveryRef.current = false;
+    setIsPasswordRecovery(false);
+  };
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -27,7 +44,15 @@ export const AuthProvider = ({ children }) => {
       }
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        recoveryRef.current = true;
+        setIsPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        recoveryRef.current = false;
+        setIsPasswordRecovery(false);
+      }
+
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
@@ -64,7 +89,11 @@ export const AuthProvider = ({ children }) => {
       } else {
         const prof = data[0];
 
-        if (prof.role === 'candidate' && !signingOut) {
+        const inRecoveryFlow =
+          recoveryRef.current ||
+          (typeof window !== 'undefined' && window.location.pathname === '/reset-password');
+
+        if (prof.role === 'candidate' && !signingOut && !inRecoveryFlow) {
           const localToken = localStorage.getItem('zibi_session_token');
 
           if (prof.session_token && prof.session_token !== localToken) {
@@ -108,7 +137,9 @@ export const AuthProvider = ({ children }) => {
     user,
     profile,
     loading,
-    error
+    error,
+    isPasswordRecovery,
+    clearPasswordRecovery
   };
 
   return (

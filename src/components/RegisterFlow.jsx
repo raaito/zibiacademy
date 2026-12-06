@@ -42,9 +42,42 @@ const RegisterFlow = () => {
   const [matricLoading, setMatricLoading] = useState(false);
   const [matricHint, setMatricHint] = useState('');
   const [existingAccountDetected, setExistingAccountDetected] = useState(false);
+  const [resetSending, setResetSending] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(0);
 
   const { user, profile } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (resetCooldown > 0) {
+      const t = setInterval(() => setResetCooldown(c => Math.max(0, c - 1)), 1000);
+      return () => clearInterval(t);
+    }
+  }, [resetCooldown]);
+
+  const handleReturningResetEmail = async () => {
+    if (resetCooldown > 0) {
+      toast.error(`Please wait ${resetCooldown}s before requesting another link.`);
+      return;
+    }
+    const cleanEmail = regEmail.trim().toLowerCase();
+    if (!cleanEmail) return;
+
+    setResetSending(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: `${window.location.origin}/reset-password`
+    });
+    if (error && (error.status === 429 || /rate limit|too many/i.test(error.message || ''))) {
+      toast.error('Too many reset requests. Please wait a moment and try again.');
+      setResetSending(false);
+      return;
+    }
+    setResetSent(true);
+    setResetCooldown(60);
+    setResetSending(false);
+    toast.success('Reset link sent! Check your email to set a new passphrase, then return here.');
+  };
 
   const extractCycleYear = (cycleName) => {
     if (!cycleName) return String(new Date().getFullYear());
@@ -678,9 +711,48 @@ const RegisterFlow = () => {
             )}
             <form className="login-form" onSubmit={handleRegisterSubmit}>
               <div className="input-group">
-                <label>{existingAccountDetected ? 'Existing Account Passphrase' : 'New Passphrase'}</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                  <label style={{ marginBottom: 0 }}>{existingAccountDetected ? 'Existing Account Passphrase' : 'New Passphrase'}</label>
+                  {existingAccountDetected && (
+                    <button
+                      type="button"
+                      disabled={resetSending || resetCooldown > 0}
+                      onClick={handleReturningResetEmail}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--accent-gold)',
+                        fontSize: '0.78rem',
+                        cursor: resetSending || resetCooldown > 0 ? 'default' : 'pointer',
+                        textDecoration: 'underline',
+                        padding: 0,
+                        opacity: resetSending || resetCooldown > 0 ? 0.7 : 1
+                      }}
+                    >
+                      {resetSending
+                        ? 'Sending…'
+                        : resetCooldown > 0
+                          ? `Reset sent (${resetCooldown}s)`
+                          : 'Forgot Passphrase? Send Reset Link'}
+                    </button>
+                  )}
+                </div>
                 <input type="password" placeholder="••••••••••••" required value={regPassword} onChange={e => setRegPassword(e.target.value)} disabled={isLoggingIn} />
               </div>
+              {existingAccountDetected && resetSent && (
+                <div style={{
+                  padding: '0.75rem 0.9rem',
+                  marginBottom: '1rem',
+                  background: 'rgba(0, 204, 102, 0.08)',
+                  border: '1px solid rgba(0, 204, 102, 0.35)',
+                  borderRadius: '6px',
+                  color: 'var(--text-ivory)',
+                  fontSize: '0.82rem',
+                  lineHeight: 1.5
+                }}>
+                  A password reset email has been sent to <strong>{regEmail}</strong>. Open the link to choose a new passphrase, then enter it above to finish enrolling.
+                </div>
+              )}
               {!existingAccountDetected && (
                 <div className="input-group">
                   <label>Confirm Passphrase</label>

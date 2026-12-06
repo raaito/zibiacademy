@@ -8,6 +8,7 @@ import StudentFlow from './components/StudentFlow'
 import AdminStudentsFlow from './components/AdminStudentsFlow'
 import RegisterFlow from './components/RegisterFlow'
 import StaffRegisterFlow from './components/StaffRegisterFlow'
+import ResetPasswordFlow from './components/ResetPasswordFlow'
 import ProtectedRoute from './components/ProtectedRoute'
 import ErrorBoundary from './components/ErrorBoundary'
 import { supabase, isSupabaseConfigured } from './supabaseClient'
@@ -15,7 +16,7 @@ import { Toaster } from 'react-hot-toast'
 import './App.css'
 
 const Navigation = () => {
-  const { user, profile } = useAuth();
+  const { user, profile, isPasswordRecovery } = useAuth();
   const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
 
@@ -45,7 +46,7 @@ const Navigation = () => {
       </button>
 
       <div className={`nav-links ${isMenuOpen ? 'active' : ''}`}>
-        {user ? (
+        {user && !isPasswordRecovery ? (
           <>
             {profile?.role === 'superadmin' && (
               <>
@@ -129,6 +130,7 @@ function App() {
             <Route path="/" element={<ErrorBoundary><AuthFlow /></ErrorBoundary>} />
             <Route path="/register" element={<ErrorBoundary><RegisterFlow /></ErrorBoundary>} />
             <Route path="/staff/register" element={<ErrorBoundary><StaffRegisterFlow /></ErrorBoundary>} />
+            <Route path="/reset-password" element={<ErrorBoundary><ResetPasswordFlow /></ErrorBoundary>} />
 
             <Route path="/admin/*" element={
               <ErrorBoundary>
