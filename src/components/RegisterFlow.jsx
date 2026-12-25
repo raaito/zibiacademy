@@ -112,6 +112,7 @@ const RegisterFlow = () => {
     const prefixMap = { 
       'ZIBI STEP': 'ZS', 
       'ZIBI REGULAR': 'ZR', 
+      'School of Supernatural - Full-Time Program': 'SSF',
       'School of Supernatural - Basic Studies': 'SSB',
       'School of Supernatural - Advanced Studies': 'SSA',
       'Other': 'ZBI' 
@@ -551,6 +552,7 @@ const RegisterFlow = () => {
                     )}
                     {registrationType === 'supernatural' && (
                       <>
+                        <option value="School of Supernatural - Full-Time Program">School of Supernatural - Full-Time Program</option>
                         <option value="School of Supernatural - Basic Studies">School of Supernatural - Basic Studies</option>
                         <option value="School of Supernatural - Advanced Studies">School of Supernatural - Advanced Studies</option>
                       </>
@@ -569,7 +571,9 @@ const RegisterFlow = () => {
                         onChange={e => {
                           const nextEdition = e.target.value;
                           setSsnEdition(nextEdition);
-                          if (courseOfSelection === 'School of Supernatural - Basic Studies' && nextEdition === 'Online Edition') {
+                          if (courseOfSelection === 'School of Supernatural - Full-Time Program' && nextEdition === 'Online + Physical') {
+                            setSsnProgramDetail('January - One Month Online Certificate program');
+                          } else if (courseOfSelection === 'School of Supernatural - Basic Studies' && nextEdition === 'Online Edition') {
                             setSsnProgramDetail('February - One Month Online Certificate program');
                           } else if (courseOfSelection === 'School of Supernatural - Advanced Studies' && nextEdition === 'Online') {
                             setSsnProgramDetail('January - One Month Online Certificate program');
@@ -581,6 +585,9 @@ const RegisterFlow = () => {
                         }}
                       >
                         <option value="">{courseOfSelection ? '- Select Edition -' : '- Select Course First -'}</option>
+                        {courseOfSelection === 'School of Supernatural - Full-Time Program' && (
+                          <option value="Online + Physical">Online + Physical</option>
+                        )}
                         {courseOfSelection === 'School of Supernatural - Basic Studies' && (
                           <option value="Online Edition">Online Edition</option>
                         )}
@@ -602,6 +609,9 @@ const RegisterFlow = () => {
                         onChange={e => setSsnProgramDetail(e.target.value)}
                       >
                         <option value="">{ssnEdition ? '- Select Program Session -' : '- Select Edition Above First -'}</option>
+                        {courseOfSelection === 'School of Supernatural - Full-Time Program' && ssnEdition === 'Online + Physical' && (
+                          <option value="January - One Month Online Certificate program">January - One Month Online Certificate program</option>
+                        )}
                         {courseOfSelection === 'School of Supernatural - Basic Studies' && ssnEdition === 'Online Edition' && (
                           <option value="February - One Month Online Certificate program">February - One Month Online Certificate program</option>
                         )}

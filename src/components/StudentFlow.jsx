@@ -1068,7 +1068,8 @@ useEffect(() => {
                 {(() => {
                   if (profile?.registration_type === 'supernatural') {
                     const [ssnMode, ssnSchedule] = (profile?.programme_applied || '').split(' — ');
-                    const isPhysical = /\bphysical\b/i.test(profile?.programme_applied || '');
+                    const isHybrid = /online\s*\+\s*physical/i.test(profile?.programme_applied || '');
+                    const isPhysical = !isHybrid && /\bphysical\b/i.test(profile?.programme_applied || '');
                     return (
                       <div style={{ marginTop: '0.75rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
                         {profile?.course_of_selection && (
@@ -1089,12 +1090,12 @@ useEffect(() => {
                             fontSize: '0.78rem',
                             padding: '3px 10px',
                             borderRadius: '4px',
-                            background: isPhysical ? 'rgba(245, 158, 11, 0.15)' : 'rgba(56, 189, 248, 0.15)',
-                            border: `1px solid ${isPhysical ? 'rgba(245, 158, 11, 0.45)' : 'rgba(56, 189, 248, 0.45)'}`,
-                            color: isPhysical ? '#fbbf24' : '#38bdf8',
+                            background: isHybrid ? 'rgba(167, 139, 250, 0.15)' : isPhysical ? 'rgba(245, 158, 11, 0.15)' : 'rgba(56, 189, 248, 0.15)',
+                            border: `1px solid ${isHybrid ? 'rgba(167, 139, 250, 0.45)' : isPhysical ? 'rgba(245, 158, 11, 0.45)' : 'rgba(56, 189, 248, 0.45)'}`,
+                            color: isHybrid ? '#a78bfa' : isPhysical ? '#fbbf24' : '#38bdf8',
                             fontWeight: 700
                           }}>
-                            {isPhysical ? '🏛️ Physical' : `🌐 ${ssnMode}`}
+                            {isHybrid ? '🌐 + 🏛️ Online + Physical' : isPhysical ? '🏛️ Physical' : `🌐 ${ssnMode}`}
                           </span>
                         )}
                         {ssnSchedule && (
@@ -1119,7 +1120,7 @@ useEffect(() => {
                 <span style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Academic Track: <strong style={{ color: 'var(--text-ivory)' }}>{profile?.program_type === 'stretch' ? 'Intensive (Stretch)' : 'Standard (Multi-Semester)'}</strong></span>
                 {profile?.registration_type === 'supernatural' && profile?.programme_applied && (
                   <span style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                    Study Mode: <strong style={{ color: /\bphysical\b/i.test(profile.programme_applied) ? '#fbbf24' : '#38bdf8' }}>
+                    Study Mode: <strong style={{ color: /online\s*\+\s*physical/i.test(profile.programme_applied) ? '#a78bfa' : /\bphysical\b/i.test(profile.programme_applied) ? '#fbbf24' : '#38bdf8' }}>
                       {profile.programme_applied.split(' — ')[0]}
                     </strong>
                   </span>

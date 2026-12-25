@@ -83,6 +83,7 @@ const AuthFlow = () => {
     const prefixMap = { 
       'ZIBI STEP': 'ZS', 
       'ZIBI REGULAR': 'ZR', 
+      'School of Supernatural - Full-Time Program': 'SSF',
       'School of Supernatural - Basic Studies': 'SSB',
       'School of Supernatural - Advanced Studies': 'SSA',
       'Other': 'ZBI' 

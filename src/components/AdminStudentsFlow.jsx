@@ -538,7 +538,7 @@ const CohortStudentsList = () => {
                           )}
                           {s.programme_applied && (
                             <span>
-                              Mode: <strong style={{ color: /\bphysical\b/i.test(s.programme_applied) ? '#fbbf24' : '#38bdf8' }}>
+                              Mode: <strong style={{ color: /online\s*\+\s*physical/i.test(s.programme_applied) ? '#a78bfa' : /\bphysical\b/i.test(s.programme_applied) ? '#fbbf24' : '#38bdf8' }}>
                                 {s.programme_applied}
                               </strong>
                             </span>
@@ -790,7 +790,7 @@ const StudentDetail = () => {
           <>
             <div>
               <strong style={{ color: 'var(--text-muted)' }}>Edition / Study Mode:</strong><br/>
-              <span style={{ color: /\bphysical\b/i.test(student.programme_applied) ? '#fbbf24' : '#38bdf8', fontWeight: 600 }}>
+              <span style={{ color: /online\s*\+\s*physical/i.test(student.programme_applied) ? '#a78bfa' : /\bphysical\b/i.test(student.programme_applied) ? '#fbbf24' : '#38bdf8', fontWeight: 600 }}>
                 {student.programme_applied.split(' — ')[0]}
               </span>
             </div>
